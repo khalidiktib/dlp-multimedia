@@ -2,6 +2,22 @@
 
 Les lots suivent exactement ceux de `docs/MVP.md`. Chaque branche consomme `docs/CONTRATS.md`; les signatures ci-dessous sont la frontière d'intégration et doivent être conservées. Les noms de fichiers indiquent les cibles prévues, sans imposer les détails internes.
 
+## Ordre de livraison
+
+Les stubs de `src/stubs/` sont un scaffold commun livré au jour 1; ils gardent les signatures ci-dessous et permettent aux lots de s'intégrer avant que leurs implémentations réelles arrivent. Ils ne constituent pas une implémentation fonctionnelle. `tests/stubs/` vérifie leurs signatures et leurs sorties contractuelles. Ces deux chemins sont transverses et ne sont attribués à aucun lot.
+
+| Échéance | Lot | Livraison attendue et dépendances débloquées |
+|---|---|---|
+| Jour 1 | Scaffold commun, puis lot 1 — DevOps / SIEM | `src/stubs/` et `tests/stubs/`, structure CI/Compose et contrat d'événement SIEM. Les autres lots peuvent démarrer sur les signatures stables. |
+| Jour 2 | Lot 2 — Data / ML | Générateur synthétique et split par source, dataset prêt pour l'entraînement du classifieur. |
+| Jour 3 | Lot 5 — OCR / entités / photo d'écran | Extraction, détection et masquage d'entités, score photo d'écran; interface consommable par le pipeline. |
+| Jour 4 | Lot 2 — Data / ML | Inférence quatre classes et entraînement/mesures MLflow intégrables. |
+| Jour 5 | Lot 3 — Software | Politique, auth, audit, stockage et API; intègre les sorties disponibles des lots 2 et 5. |
+| Jour 6 | Lot 4 — Tatouage | Insertion, extraction et mesures; intégration à l'API pour l'export et l'enquête. |
+| Jour 7 | Lots 1 à 5 | Stabilisation et intégration bout en bout, livraison des éléments d'acceptation de chaque lot et correction des incompatibilités. |
+
+Chaque chemin listé dans les sections de lots ci-dessous appartient à un seul lot. Les chemins transverses ci-dessus sont hors attribution; tout nouveau chemin doit être ajouté à une seule section de lot ou rester explicitement transverse.
+
 ## 1. DevOps / SIEM
 
 **Fichiers:** `docker-compose.yml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `src/siem/events.py`, `src/siem/jsonl.py`, `tests/siem/`, `siem/filebeat.yml`, `siem/kibana/dlp-dashboard.ndjson`.
