@@ -38,7 +38,7 @@ Les chemins exacts de packages sont à créer par les lots ; les signatures stab
 
 ## Dépendances et exécution
 
-- API: Python 3.11, FastAPI, PyTorch CPU, Tesseract fra+eng, PostgreSQL.
+- API: Python 3.12, FastAPI, PyTorch CPU, Tesseract fra+eng, PostgreSQL.
 - MLflow: suivi des expériences et métriques; données/modèles restent synthétiques et entraînement reproductible.
 - Compose par défaut: API, PostgreSQL, MLflow et écriture JSONL locale partagée.
 - Profil Compose `siem`: Elasticsearch single-node (heap 512 Mo), Kibana et Filebeat. Il est inactif par défaut; démarrage par `docker compose --profile siem up`.

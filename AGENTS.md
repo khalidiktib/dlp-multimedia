@@ -6,7 +6,7 @@ MVP de DLP multimédia en une semaine. Lire docs/MVP.md (périmètre) et docs/SU
 est listé « hors périmètre ».
 
 ## Stack et commandes
-- Python 3.11, FastAPI, PyTorch (CPU), Tesseract, MLflow, pytest, ruff
+- Python 3.12.3, FastAPI, PyTorch (CPU), Tesseract, MLflow, pytest, ruff
 - Installer : pip install -r requirements.txt
 - Tests : make test — Lint : make lint — Lancer l'API : make run
 
