@@ -1,0 +1,18 @@
+filebeat.inputs:
+  - type: filestream
+    id: dlp-events-jsonl
+    enabled: true
+    paths:
+      - /app/logs/events.jsonl
+    parsers:
+      - ndjson:
+          target: ""
+          add_error_key: true
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  index: "dlp-events-%{+yyyy.MM.dd}"
+
+setup.template.name: "dlp-events"
+setup.template.pattern: "dlp-events-*"
+setup.ilm.enabled: false
