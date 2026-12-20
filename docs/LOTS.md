@@ -20,7 +20,7 @@ Chaque chemin listé dans les sections de lots ci-dessous appartient à un seul 
 
 ## 1. DevOps / SIEM
 
-**Fichiers:** `docker-compose.yml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `src/siem/events.py`, `src/siem/jsonl.py`, `tests/siem/`, `siem/filebeat.yml`, `siem/kibana/dlp-dashboard.ndjson`.
+**Fichiers:** `Dockerfile`, `docker-compose.yml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `src/siem/events.py`, `src/siem/jsonl.py`, `tests/siem/`, `siem/filebeat.yml`, `siem/kibana/dlp-dashboard.ndjson`.
 
 **Interfaces Python:**
 
@@ -104,3 +104,7 @@ def screen_probability(image: Image.Image) -> float: ...
 ```
 
 **Acceptation:** OCR fonctionne en français/anglais; données synthétiques testent CIN, IBAN mod 97, carte Luhn, email, téléphone et mots-clés; rejets des IBAN/cartes invalides; aucune valeur complète renvoyée dans les événements; score FFT dans [0,1], couverture de motifs moiré vérifiée avec images synthétiques.
+
+## Fichiers communs
+
+`requirements.txt`, `Makefile` et `README.md` sont partagés : on n'y ajoute que des lignes, jamais de réécriture. Dans `requirements.txt`, chaque lot ajoute ses dépendances sous un commentaire `# lot N`.
