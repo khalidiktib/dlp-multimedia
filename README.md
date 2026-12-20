@@ -65,7 +65,7 @@ Installer Python 3.12, Git, Docker Desktop et Tesseract avec les langues `fra` e
 Depuis le terminal Ubuntu/WSL2 ou un terminal compatible :
 
 ```bash
-git clone <URL_DU_DEPOT>
+git clone https://github.com/khalidiktib/dlp-multimedia
 cd dlp-multimedia
 python3 -m venv .venv
 source .venv/bin/activate
