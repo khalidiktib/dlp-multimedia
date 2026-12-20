@@ -108,9 +108,7 @@ Arrêter les services avec `docker compose down`. Elasticsearch utilise un heap 
 
 ## Travail en équipe
 
-Les cinq personnes prennent chacune un lot de [docs/MVP.md](docs/MVP.md) et travaillent sur une branche nommée `lotN-nom` (par exemple `lot1-ali`). Ouvrir une Pull Request vers la branche d’intégration du projet, faire relire le changement et résoudre les conflits avant fusion.
-
-Suivre les fichiers attribués et les contrats de [docs/LOTS.md](docs/LOTS.md). Ne pas modifier de fichier attribué à un autre lot. Les fichiers communs (`requirements.txt`, `Makefile` et `README.md`) sont partagés : selon `docs/LOTS.md`, on n’y ajoute que des lignes, jamais de réécriture. Pour le présent guide, la consigne de réécriture explicite prime ; pour les prochaines PR, coordonner toute modification de ces fichiers communs avec l’équipe. Signaler les dépendances ou changements nécessaires dans un autre lot plutôt que de les modifier directement. Les chemins transverses `src/stubs/` et `tests/stubs/` sont communs, selon `docs/LOTS.md`.
+Le détail des 5 lots, ce que chacun doit et ne doit pas faire, et le workflow Git sont dans [docs/EQUIPE.md](docs/EQUIPE.md). **À lire en entier avant de commencer.**
 
 ## Codex (optionnel)
 
