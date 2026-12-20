@@ -1,0 +1,25 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pyjwt
+pyyaml
+numpy
+scipy
+pillow
+opencv-python-headless
+pywavelets
+reedsolo
+pytesseract
+scikit-learn
+mlflow
+faker
+reportlab
+psycopg[binary]
+httpx
+pytest
+ruff
+bandit
+pip-audit
+pre-commit
+# torch et torchvision : installer en version CPU, voir README

@@ -1,0 +1,21 @@
+version: 1
+thresholds:      # score entre 0 et 1
+  alert: 0.40
+  quarantine: 0.70
+  block: 0.90
+weights:
+  image_class:
+    document_sensible: 0.50
+    capture_appli: 0.30
+    photo_ecran: 0.40
+    neutre: 0.00
+  entity:
+    CIN: 0.30
+    IBAN: 0.30
+    EMAIL: 0.05
+    PHONE: 0.05
+    KEYWORD: 0.20
+  context:
+    external_recipient: 0.15
+    screen_photo_detected: 0.20
+# score = min(1, somme des poids applicables)
