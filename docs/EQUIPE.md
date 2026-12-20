@@ -1,3 +1,4 @@
+docs/EQUIPE.md <<'EOF'
 # Guide d'équipe : qui fait quoi, et comment
 
 Le projet est découpé en **5 lots indépendants**. Chaque personne prend **un lot**, travaille sur **sa branche** et ne touche qu'à **ses fichiers**. Cela fonctionne parce que :
