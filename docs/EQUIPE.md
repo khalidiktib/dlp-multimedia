@@ -34,8 +34,8 @@ Le projet est découpé en **5 lots indépendants**. Chaque personne prend **un 
 - Ne pas modifier `src/stubs/`, `tests/stubs/` ni `docs/CONTRATS.md` seul : toute modification passe par une Pull Request annoncée à l'équipe.
 - Ne pas changer un nom de classe d'image, de type d'entité ou de décision :
   - classes : `document_sensible`, `capture_appli`, `photo_ecran`, `neutre` ;
-  - entités : `CIN`, `IBAN`, `EMAIL`, `PHONE`, `KEYWORD` ;
-  - décisions : autoriser, alerter, quarantaine, bloquer.
+  - entités : `cin`, `iban`, `payment_card`, `email`, `phone`, `internal_keyword` ;
+  - décisions : `allow`, `alert`, `quarantine`, `block`.
 - Ne jamais commiter `.env`, des clés, des fichiers de `data/` ou `models/`, ni de vraies données personnelles.
 - Ne pas écrire de valeur sensible en clair dans un log, une alerte ou un test affiché.
 - Ne pas réécrire `README.md`, `Makefile` ou `requirements.txt` : on y ajoute seulement des lignes.
