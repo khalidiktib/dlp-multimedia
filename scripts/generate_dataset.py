@@ -197,25 +197,39 @@ def _augment(source: Image.Image, image_class: str, variant: int, rng: random.Ra
     return im
 
 
+def _source_splits(image_class: str, count: int, seed: int) -> list[str]:
+    """Allocate source documents to splits in 70/15/15 proportions."""
+    source_count = max(3, math.ceil(count / 3)) if count >= 3 else count
+    if not source_count:
+        return []
+    sizes = [math.floor(source_count * share) for share in (0.70, 0.15, 0.15)]
+    for index in sorted(range(3), key=lambda i: (-(source_count * (0.70, 0.15, 0.15)[i] - sizes[i]), i))[:source_count - sum(sizes)]:
+        sizes[index] += 1
+    if source_count >= 3:
+        for index in range(3):
+            if sizes[index] == 0:
+                donor = max(range(3), key=lambda i: sizes[i])
+                sizes[donor] -= 1
+                sizes[index] = 1
+    sources = [f"{image_class}-source-{i:02d}" for i in range(source_count)]
+    random.Random(f"{seed}:{image_class}").shuffle(sources)
+    return [split for split, size in zip(("train", "val", "test"), sizes) for _ in range(size)]
+
+
 def generate_dataset(output_dir: Path, seed: int = 42, per_class: int = 12) -> None:
     """Write images and a per-image truth manifest, keeping each source in one split."""
     if per_class < 1:
         raise ValueError("per_class must be at least 1")
     output_dir = Path(output_dir)
-    counts = {name: per_class + (1 if per_class == 12 and index < 2 else 0) for index, name in enumerate(CLASSES)}
     manifest = []
     for image_class in CLASSES:
-        count = counts[image_class]
-        if count >= 10:
-            sources = [("train", 0, 3), ("train", 1, 3), ("val", 2, 3), ("test", 3, count - 9)]
-        elif count >= 4:
-            sources = [("train", 0, count - 2), ("val", 1, 1), ("test", 2, 1)]
-        elif count == 3:
-            sources = [("train", 0, 1), ("val", 1, 1), ("test", 2, 1)]
-        elif count == 2:
-            sources = [("train", 0, 1), ("test", 1, 1)]
-        else:
-            sources = [("train", 0, 1)]
+        source_count = max(3, math.ceil(per_class / 3)) if per_class >= 3 else per_class
+        split_list = _source_splits(image_class, per_class, seed)
+        # Give each source one view, then distribute remaining views round-robin.
+        variant_counts = [1] * source_count
+        for index in range(per_class - source_count):
+            variant_counts[index % source_count] += 1
+        sources = [(split_list[i], i, variant_counts[i]) for i in range(source_count)]
         for split, source_no, variants in sources:
             source_id = f"{image_class}-source-{source_no:02d}"
             source_seed = int.from_bytes(hashlib.sha256(f"{seed}:{source_id}".encode()).digest()[:8], "big")
@@ -228,13 +242,13 @@ def generate_dataset(output_dir: Path, seed: int = 42, per_class: int = 12) -> N
                 template = ("portail", "crm", "messagerie")[source_no % 3]
                 base, entities = _app_capture(source_rng, fake, template, source_id)
             elif image_class == "photo_ecran":
-                # Each photo source receives its own fresh content, never a reused source image.
-                kind = "document" if source_no in (0, 3) else "app"
-                if kind == "app":
-                    template = source_rng.choice(("portail", "crm", "messagerie"))
+                # Rotate through every application and document template, with documents dominant.
+                templates = ("facture", "contrat", "releve_bancaire", "formulaire",
+                             "portail", "crm", "messagerie")
+                template = templates[source_no % len(templates)]
+                if template in ("portail", "crm", "messagerie"):
                     base, entities = _app_capture(source_rng, fake, template, source_id)
                 else:
-                    template = source_rng.choice(("facture", "contrat", "releve_bancaire", "formulaire"))
                     base, entities = _document(source_rng, fake, template, source_id)
             else:
                 template = "paysage" if source_no % 2 == 0 else source_rng.choice(("lettre", "menu", "notice", "article"))

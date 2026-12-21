@@ -37,6 +37,34 @@ def test_same_seed_produces_same_manifest(tmp_path: Path) -> None:
     assert (first / "manifest.json").read_bytes() == (second / "manifest.json").read_bytes()
 
 
+def test_source_splits_follow_proportions_and_cover_photo_templates(tmp_path: Path) -> None:
+    output = tmp_path / "dataset"
+    generate_dataset(output, seed=31, per_class=40)
+    rows = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    expected = {"train": (0.60, 0.80), "val": (0.05, 0.25), "test": (0.05, 0.25)}
+    for image_class in {row["class"] for row in rows}:
+        class_rows = [row for row in rows if row["class"] == image_class]
+        by_source: dict[str, set[str]] = defaultdict(set)
+        for row in class_rows:
+            by_source[row["source_id"]].add(row["split"])
+        assert all(len(splits) == 1 for splits in by_source.values())
+        for split, (lower, upper) in expected.items():
+            share = sum(row["split"] == split for row in class_rows) / len(class_rows)
+            assert lower <= share <= upper
+    photos = [row for row in rows if row["class"] == "photo_ecran"]
+    assert {row["template"] for row in photos} == {
+        "facture", "contrat", "releve_bancaire", "formulaire", "portail", "crm", "messagerie"
+    }
+
+
+def test_per_class_12_has_sources_in_every_split(tmp_path: Path) -> None:
+    output = tmp_path / "dataset"
+    generate_dataset(output, seed=9, per_class=12)
+    rows = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    for image_class in {row["class"] for row in rows}:
+        assert {row["split"] for row in rows if row["class"] == image_class} == {"train", "val", "test"}
+
+
 def test_entities_are_source_unique_and_present_for_each_class(tmp_path: Path) -> None:
     output = tmp_path / "dataset"
     generate_dataset(output, seed=42, per_class=20)
