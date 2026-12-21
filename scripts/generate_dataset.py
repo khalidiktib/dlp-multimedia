@@ -1,9 +1,11 @@
-"""Generate a small, entirely synthetic image dataset for the DLP MVP."""
+"""Generate a reproducible, entirely synthetic image dataset."""
 
 from __future__ import annotations
 
-import io
+import argparse
+import hashlib
 import json
+import math
 import random
 import sys
 from pathlib import Path
@@ -11,229 +13,249 @@ from pathlib import Path
 import numpy as np
 from faker import Faker
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.ml.dataset import CLASSES, image_path, is_valid_iban, make_iban, make_luhn_number
+from src.ml.dataset import CLASSES, image_path, make_iban, make_luhn_number
 
 WIDTH, HEIGHT = 720, 960
+FONT_DIR = Path(__file__).resolve().parent / "fonts"
+KEYWORDS = ("CONFIDENTIEL", "USAGE INTERNE", "NE PAS DIFFUSER")
 
 
-def _font(size: int, bold: bool = False) -> ImageFont.ImageFont:
-    candidates = (["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if bold else [])
-    candidates += ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
-    for path in candidates:
-        try:
-            return ImageFont.truetype(path, size)
-        except OSError:
-            continue
-    return ImageFont.load_default()
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    return ImageFont.truetype(str(FONT_DIR / name), size)
 
 
-def _document(rng: random.Random, fake: Faker) -> Image.Image:
-    """Render a synthetic reportlab document, then rasterize it with Pillow."""
-    buffer = io.BytesIO()
-    page = canvas.Canvas(buffer, pagesize=A4)
-    page.setTitle("Synthetic DLP test document")
-    page.setFont("Helvetica-Bold", 18)
-    page.drawString(48, 790, "DOCUMENT DE DEMONSTRATION")
-    page.setFont("Helvetica", 11)
-    page.drawString(48, 758, f"Référence : SYN-{rng.randrange(100000, 999999)}")
-    page.drawString(48, 735, f"Nom : {fake.name()}")
-    page.drawString(48, 710, f"CIN : {rng.choice(['AB', 'CD', 'EF'])}{rng.randrange(100000, 999999)}")
-    # Moroccan synthetic BBAN has 24 characters; generated check digits satisfy mod 97.
-    bban = "".join(str(rng.randrange(10)) for _ in range(24))
-    iban = make_iban("MA", bban)
-    if not is_valid_iban(iban):
-        raise RuntimeError("internal IBAN generation check failed")
-    card = make_luhn_number(rng.choice(["4", "51", "52", "53", "54", "55"]), 16, rng)
-    page.drawString(48, 685, f"IBAN : {iban}")
-    page.drawString(48, 660, f"Carte : {card}")
-    page.drawString(48, 630, f"Contact : {fake.email(domain='example.test')}")
-    page.line(48, 610, 545, 610)
-    for index in range(8):
-        page.setFillGray(0.25 + (index % 3) * 0.12)
-        page.rect(48, 570 - index * 38, rng.randint(280, 470), 7, fill=1, stroke=0)
-    page.save()
-    # ReportLab produces a PDF; this raster is a synthetic rendering for image tasks.
-    from reportlab.lib.utils import ImageReader
+def _entities(rng: random.Random, fake: Faker, source_id: str) -> list[dict[str, str]]:
+    choices = ["cin", "iban", "payment_card", "email", "phone", "internal_keyword"]
+    rng.shuffle(choices)
+    result = []
+    for kind in choices[:rng.randint(1, 4)]:
+        unique = int.from_bytes(hashlib.sha256(source_id.encode()).digest()[:8], "big")
+        if kind == "cin":
+            value = f"{('AB', 'CD', 'EF', 'GH')[unique % 4]}{unique % 1_000_000:06d}"
+        elif kind == "iban":
+            value = make_iban("MA", f"{unique:024d}")
+        elif kind == "payment_card":
+            value = make_luhn_number("4", 16, random.Random(unique))
+        elif kind == "email":
+            value = f"contact{unique:x}@example.test"
+        elif kind == "phone":
+            value = f"+212 6{unique % 100_000_000:08d}"
+        else:
+            value = f"{KEYWORDS[unique % len(KEYWORDS)]}-{unique:016x}"
+        result.append({"type": kind, "value": value})
+    return result
 
-    # Rebuild raster view from the generated PDF with text/vector layout replicated using Pillow.
-    # Keeping the PDF creation above ensures document content and layout use reportlab primitives.
+
+def _document(rng: random.Random, fake: Faker, template: str, source_id: str) -> tuple[Image.Image, list[dict[str, str]]]:
+    layouts = {
+        "facture": ("FACTURE", "#17365d", "#e8eef6"),
+        "contrat": ("CONTRAT DE SERVICE", "#5a2638", "#f3e8eb"),
+        "releve_bancaire": ("RELEVÉ BANCAIRE", "#176b58", "#e6f2ed"),
+        "formulaire": ("FORMULAIRE", "#a45a12", "#fbf0df"),
+    }
+    title, accent, pale = layouts[template]
+    entities = _entities(rng, fake, source_id)
     im = Image.new("RGB", (WIDTH, HEIGHT), "white")
     draw = ImageDraw.Draw(im)
-    draw.text((42, 40), "DOCUMENT DE DEMONSTRATION", fill="#17365d", font=_font(25, True))
-    lines = [f"Référence : SYN-{rng.randrange(100000, 999999)}", f"Nom : {fake.name()}",
-             f"CIN : {rng.choice(['AB', 'CD', 'EF'])}{rng.randrange(100000, 999999)}",
-             f"IBAN : {iban}", f"Carte : {card}", f"Contact : {fake.email(domain='example.test')}"]
-    for i, text in enumerate(lines):
-        draw.text((45, 100 + i * 38), text, fill="#202020", font=_font(18))
-    draw.line((45, 345, 665, 345), fill="#888888", width=2)
-    for i in range(9):
-        draw.rounded_rectangle((45, 380 + i * 45, rng.randint(350, 660), 392 + i * 45),
-                               radius=3, fill="#d6dce5")
-    del ImageReader
-    return im
+    draw.rectangle((0, 0, WIDTH, 128), fill=accent)
+    draw.text((42, 34), title, fill="white", font=_font(32, True))
+    draw.text((44, 152), f"Référence SYN-{rng.randrange(100000, 999999)}", fill="#333333", font=_font(17))
+    draw.text((44, 190), f"Émis le {rng.randrange(1, 29):02d}/06/2026", fill="#555555", font=_font(16))
+    draw.rounded_rectangle((40, 240, 680, 340), 12, fill=pale)
+    draw.text((62, 262), f"Client : {fake.name()}", fill="#222222", font=_font(19, True))
+    draw.text((62, 300), "Document de démonstration synthétique", fill="#444444", font=_font(16))
+    y = 375
+    for entity in entities:
+        label = {"payment_card": "CARTE", "internal_keyword": "MENTION"}.get(entity["type"], entity["type"].upper())
+        draw.text((48, y), f"{label} : {entity['value']}", fill="#202020", font=_font(17))
+        y += 42
+    draw.line((45, 570, 675, 570), fill=accent, width=3)
+    draw.text((48, 594), "Détail", fill=accent, font=_font(20, True))
+    for i in range(6):
+        yy = 640 + i * 42
+        draw.rectangle((48, yy, 672, yy + 27), fill=pale if i % 2 == 0 else "#ffffff")
+        draw.rectangle((62, yy + 10, rng.randint(250, 630), yy + 15), fill="#b9c1cb")
+    return im, entities
 
 
-def _app_capture(rng: random.Random, fake: Faker) -> Image.Image:
+def _app_capture(rng: random.Random, fake: Faker, app: str, source_id: str) -> tuple[Image.Image, list[dict[str, str]]]:
+    specs = {
+        "portail": ("Portail Démo", "#153b67", "Bienvenue"),
+        "crm": ("CRM Atlas", "#6e3d83", "Fiches clients"),
+        "messagerie": ("Messagerie interne", "#126b65", "Boîte de réception"),
+    }
+    title, accent, heading = specs[app]
+    entities = _entities(rng, fake, source_id)
     im = Image.new("RGB", (WIDTH, HEIGHT), "#e9edf2")
     draw = ImageDraw.Draw(im)
-    draw.rectangle((0, 0, WIDTH, 75), fill="#153b67")
-    draw.text((30, 23), "Portail Démo", fill="white", font=_font(25, True))
-    draw.rounded_rectangle((35, 120, 685, 330), 20, fill="white")
-    draw.text((65, 150), "Bienvenue", fill="#183b60", font=_font(28, True))
-    draw.text((65, 202), fake.first_name(), fill="#333333", font=_font(22))
-    draw.rounded_rectangle((65, 255, 330, 300), 12, fill="#2d78c4")
-    draw.text((95, 266), "Ouvrir le tableau", fill="white", font=_font(17, True))
+    draw.rectangle((0, 0, WIDTH, 82), fill=accent)
+    draw.text((30, 24), title, fill="white", font=_font(25, True))
+    draw.rounded_rectangle((35, 120, 685, 330), 18, fill="white")
+    draw.text((65, 148), heading, fill=accent, font=_font(27, True))
+    draw.text((65, 202), fake.first_name(), fill="#333333", font=_font(21))
+    draw.rounded_rectangle((65, 255, 330, 300), 10, fill=accent)
+    draw.text((90, 266), "Ouvrir le tableau", fill="white", font=_font(17, True))
     for i in range(4):
-        y = 380 + i * 115
-        draw.rounded_rectangle((35, y, 685, y + 85), 12, fill="white")
-        draw.ellipse((58, y + 25, 92, y + 59), fill=rng.choice(["#e9a23b", "#36a27b", "#8b70bf"]))
-        draw.text((112, y + 18), rng.choice(["Activité récente", "Mes demandes", "Notifications"]),
-                  fill="#354052", font=_font(19))
-        draw.rectangle((112, y + 50, rng.randint(360, 610), y + 58), fill="#c9d1dc")
-    return im
+        y = 370 + i * 125
+        draw.rounded_rectangle((35, y, 685, y + 96), 12, fill="white")
+        draw.text((60, y + 15), rng.choice(("Activité récente", "Mes demandes", "Notifications")),
+                  fill="#354052", font=_font(18, True))
+        text = entities[i % len(entities)]["value"] if entities and i < len(entities) else fake.catch_phrase()
+        draw.text((60, y + 52), text[:55], fill="#555555", font=_font(15))
+    return im, entities
 
 
-def _neutral(rng: random.Random) -> Image.Image:
-    im = Image.new("RGB", (WIDTH, HEIGHT), rng.choice(["#d9e6d0", "#e8d6c7", "#d2e1e8"]))
+def _neutral(rng: random.Random, template: str | None = None) -> tuple[Image.Image, str]:
+    if template is None:
+        im = Image.new("RGB", (WIDTH, HEIGHT), rng.choice(("#d9e6d0", "#e8d6c7", "#d2e1e8")))
+        draw = ImageDraw.Draw(im)
+        draw.rectangle((0, 590, WIDTH, HEIGHT), fill="#829b72")
+        for _ in range(18):
+            x, y, radius = rng.randrange(WIDTH), rng.randrange(150, 670), rng.randrange(25, 85)
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=rng.choice(("#668c66", "#91aa78", "#b8c98a")))
+        draw.polygon([(0, 780), (230, 520), (460, 780)], fill="#9e7654")
+        draw.polygon([(250, 780), (530, 470), (WIDTH, 780)], fill="#b08b65")
+        return im, "paysage"
+    titles = {"lettre": "Lettre de bienvenue", "menu": "Menu du jour", "notice": "Notice d'utilisation", "article": "Les jardins urbains"}
+    im = Image.new("RGB", (WIDTH, HEIGHT), "#fffdf8")
     draw = ImageDraw.Draw(im)
-    # Synthetic landscape / abstract still life without text or document-like panels.
-    draw.rectangle((0, 590, WIDTH, HEIGHT), fill="#829b72")
-    for _ in range(18):
-        x, y = rng.randrange(WIDTH), rng.randrange(150, 670)
-        r = rng.randrange(25, 85)
-        draw.ellipse((x-r, y-r, x+r, y+r), fill=rng.choice(["#668c66", "#91aa78", "#b8c98a"]))
-    draw.polygon([(0, 780), (230, 520), (460, 780)], fill="#9e7654")
-    draw.polygon([(250, 780), (530, 470), (WIDTH, 780)], fill="#b08b65")
-    return im
+    draw.rectangle((0, 0, WIDTH, 108), fill="#47735d")
+    draw.text((42, 30), titles[template], fill="white", font=_font(27, True))
+    for i in range(13):
+        y = 145 + i * 54
+        if i % 4 == 0:
+            draw.text((48, y), rng.choice(("Informations pratiques", "À découvrir", "Conseils et idées")), fill="#315943", font=_font(19, True))
+        else:
+            draw.rectangle((50, y + 8, rng.randint(360, 670), y + 15), fill="#b9c6bd")
+            draw.rectangle((50, y + 25, rng.randint(330, 630), y + 32), fill="#d0d8d2")
+    return im, template
 
 
 def _moire(im: Image.Image, rng: random.Random) -> Image.Image:
-    """Simulate fine display pixels photographed with a slightly misaligned camera."""
     im = im.convert("RGB")
     width, height = im.size
-    period = rng.uniform(3.0, 5.0)
-    angle = rng.uniform(-7.0, 7.0)
-    strength = rng.uniform(0.07, 0.19)
-    phase_x, phase_y = rng.uniform(0, period), rng.uniform(0, period)
-
-    # Render a fine RGB pixel lattice, rotate it, then sample at a non-integer scale.
-    # This creates local aliasing instead of a broad sinusoidal stripe overlay.
-    lattice = Image.new("RGB", (width, height), (0, 0, 0))
-    draw = ImageDraw.Draw(lattice)
-    cell = max(1, round(period))
-    for y in range(-cell + int(phase_y), height + cell, cell):
-        for x in range(-cell + int(phase_x), width + cell, cell):
-            channel = (rng.randrange(3), rng.randrange(3), rng.randrange(3))
-            value = tuple(int(255 * strength * c) for c in channel)
-            draw.rectangle((x, y, x + cell - 1, y + cell - 1), fill=value)
-    lattice = lattice.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=(0, 0, 0))
-    factor = rng.choice([0.73, 0.81, 1.23, 1.37])
-    sampled = lattice.resize((max(1, round(width * factor)), max(1, round(height * factor))),
-                             Image.Resampling.BILINEAR).resize((width, height), Image.Resampling.BICUBIC)
-    base_arr = np.asarray(im, dtype=np.float32)
-    grid_arr = np.asarray(sampled, dtype=np.float32)
-    return Image.fromarray(np.uint8(np.clip(base_arr + grid_arr, 0, 255)))
+    period = rng.uniform(24, 58)
+    angle = math.radians(rng.uniform(0, 180))
+    amplitude = rng.uniform(0.02, 0.06)
+    curve_period = rng.uniform(180, 420)
+    curve_strength = rng.uniform(0.12, 0.38)
+    phase = rng.uniform(0, 2 * math.pi)
+    yy, xx = np.mgrid[0:height, 0:width]
+    across = -xx * math.sin(angle) + yy * math.cos(angle)
+    along = xx * math.cos(angle) + yy * math.sin(angle)
+    curved_phase = (along + curve_strength * curve_period * np.sin(2 * math.pi * across / curve_period + phase))
+    bands = np.sin(curved_phase * (2 * math.pi / period) + phase)
+    base = np.asarray(im, dtype=np.float32)
+    lum = base @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+    added = lum * bands
+    added *= amplitude * lum.mean() / (added.std() + 1e-8)
+    return Image.fromarray(np.uint8(np.clip(base + added[..., None], 0, 255)))
 
 
 def _screen_photo(im: Image.Image, rng: random.Random) -> Image.Image:
-    """Place an application capture in a subtly photographed monitor scene."""
     width, height = im.size
-    angle = rng.uniform(-12.0, 12.0)
-    im = im.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor="#f5f5f5")
-    # A narrow dark bezel and room-colored outer surround frame the display.
+    angle = rng.uniform(-12, 12)
+    radians = math.radians(angle)
+    scale = min(width / (abs(width * math.cos(radians)) + abs(height * math.sin(radians))),
+                height / (abs(width * math.sin(radians)) + abs(height * math.cos(radians))))
+    im = im.resize((max(1, int(width * scale)), max(1, int(height * scale))), Image.Resampling.LANCZOS)
+    im = im.rotate(angle, resample=Image.Resampling.BICUBIC, expand=True, fillcolor="#f5f5f5")
     border = rng.randint(18, 34)
-    scene = Image.new("RGB", (width + 2 * border + 36, height + 2 * border + 36),
-                      rng.choice(["#514d49", "#6a6259", "#45494b"]))
+    scene = Image.new("RGB", (width + 2 * border + 36, height + 2 * border + 36), "#514d49")
     bezel = Image.new("RGB", (width + 2 * border, height + 2 * border), "#17191b")
     bezel.paste(im, (border, border))
     scene.paste(bezel, (18, 18))
-    # Soft broad reflection, composited at low opacity.
-    reflection = Image.new("RGBA", scene.size, (0, 0, 0, 0))
-    rd = ImageDraw.Draw(reflection)
-    rw, rh = scene.size
-    rd.polygon([(rw * .12, 20), (rw * .30, 20), (rw * .78, rh - 20), (rw * .60, rh - 20)],
-               fill=(255, 255, 255, rng.randint(12, 28)))
-    scene = Image.alpha_composite(scene.convert("RGBA"), reflection).convert("RGB")
-    # Mild keystone perspective, followed by a tiny blur and natural corner falloff.
-    sw, sh = scene.size
-    scene = scene.transform(scene.size, Image.Transform.QUAD,
-        (8, 2, 2, sh - 2, sw - 3, sh - 5, sw - 12, 8),
-        resample=Image.Resampling.BICUBIC, fillcolor="#514d49")
     scene = scene.filter(ImageFilter.GaussianBlur(rng.uniform(0.15, 0.55)))
-    arr = np.asarray(scene, dtype=np.float32).copy()
-    yy, xx = np.mgrid[0:sh, 0:sw]
-    distance = ((xx - sw / 2) / (sw / 0.72)) ** 2 + ((yy - sh / 2) / (sh / 0.72)) ** 2
-    arr *= np.clip(1.0 - distance * rng.uniform(0.12, 0.24), 0.72, 1.0)[..., None]
-    arr += np.random.default_rng(rng.randrange(2**32)).normal(0, rng.uniform(0.5, 1.8), arr.shape)
-    return Image.fromarray(np.uint8(np.clip(arr, 0, 255)))
+    scene = _moire(scene, rng)
+    return scene.resize((scene.width * 3 // 2, scene.height * 3 // 2), Image.Resampling.LANCZOS)
 
 
 def _augment(source: Image.Image, image_class: str, variant: int, rng: random.Random) -> Image.Image:
     im = source.copy().convert("RGB")
     if variant == 1 and image_class != "photo_ecran":
-        im = im.rotate(rng.choice([-3, -2, 2, 3]), resample=Image.Resampling.BICUBIC, fillcolor="#f5f5f5")
+        im = im.rotate(rng.choice((-3, -2, 2, 3)), resample=Image.Resampling.BICUBIC, fillcolor="#f5f5f5")
     elif variant == 2:
         im = im.filter(ImageFilter.GaussianBlur(radius=0.8))
     elif variant == 3:
         arr = np.asarray(im, dtype=np.float32)
         noise = np.random.default_rng(rng.randrange(2**32)).normal(0, 5, arr.shape)
         im = Image.fromarray(np.uint8(np.clip(arr + noise, 0, 255)))
-    elif variant == 4 and image_class != "photo_ecran":
-        im = im.rotate(rng.choice([-1, 1]), resample=Image.Resampling.BICUBIC, fillcolor="#f5f5f5")
     if image_class == "photo_ecran":
-        im = _moire(im, rng)
         im = _screen_photo(im, rng)
     if variant in (2, 4):
-        buffer = io.BytesIO()
-        im.save(buffer, format="JPEG", quality=82 if variant == 2 else 68)
-        buffer.seek(0)
-        im = Image.open(buffer).convert("RGB")
+        import io
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=82 if variant == 2 else 68)
+        buf.seek(0)
+        im = Image.open(buf).convert("RGB")
     return im
 
 
-def generate_dataset(output_dir: Path, seed: int = 42) -> None:
-    """Create exactly 50 synthetic PNGs, grouped into source-level train/val/test splits."""
+def generate_dataset(output_dir: Path, seed: int = 42, per_class: int = 12) -> None:
+    """Write images and a per-image truth manifest, keeping each source in one split."""
+    if per_class < 1:
+        raise ValueError("per_class must be at least 1")
     output_dir = Path(output_dir)
-    rng = random.Random(seed)
-    fake = Faker("fr_FR")
-    fake.seed_instance(seed)
-    np.random.seed(seed)
-    builders = {
-        "document_sensible": lambda: _document(rng, fake),
-        "capture_appli": lambda: _app_capture(rng, fake),
-        "photo_ecran": lambda: _app_capture(rng, fake),
-        "neutre": lambda: _neutral(rng),
-    }
-    counts = {name: 13 if index < 2 else 12 for index, name in enumerate(CLASSES)}
-    manifest: list[dict[str, str]] = []
+    counts = {name: per_class + (1 if per_class == 12 and index < 2 else 0) for index, name in enumerate(CLASSES)}
+    manifest = []
     for image_class in CLASSES:
         count = counts[image_class]
-        # Four independent source designs per class; every view of a source shares one split.
-        sources = [("train", 0, 3), ("train", 1, 3), ("val", 2, 3), ("test", 3, count - 9)]
+        if count >= 10:
+            sources = [("train", 0, 3), ("train", 1, 3), ("val", 2, 3), ("test", 3, count - 9)]
+        elif count >= 4:
+            sources = [("train", 0, count - 2), ("val", 1, 1), ("test", 2, 1)]
+        elif count == 3:
+            sources = [("train", 0, 1), ("val", 1, 1), ("test", 2, 1)]
+        elif count == 2:
+            sources = [("train", 0, 1), ("test", 1, 1)]
+        else:
+            sources = [("train", 0, 1)]
         for split, source_no, variants in sources:
-            if variants <= 0:
-                continue
             source_id = f"{image_class}-source-{source_no:02d}"
-            base = builders[image_class]()
-            if image_class == "photo_ecran":
-                base = _moire(base, rng)
+            source_seed = int.from_bytes(hashlib.sha256(f"{seed}:{source_id}".encode()).digest()[:8], "big")
+            source_rng, fake = random.Random(source_seed), Faker("fr_FR")
+            fake.seed_instance(source_seed)
+            if image_class == "document_sensible":
+                template = ("facture", "contrat", "releve_bancaire", "formulaire")[source_no % 4]
+                base, entities = _document(source_rng, fake, template, source_id)
+            elif image_class == "capture_appli":
+                template = ("portail", "crm", "messagerie")[source_no % 3]
+                base, entities = _app_capture(source_rng, fake, template, source_id)
+            elif image_class == "photo_ecran":
+                # Each photo source receives its own fresh content, never a reused source image.
+                kind = "document" if source_no in (0, 3) else "app"
+                if kind == "app":
+                    template = source_rng.choice(("portail", "crm", "messagerie"))
+                    base, entities = _app_capture(source_rng, fake, template, source_id)
+                else:
+                    template = source_rng.choice(("facture", "contrat", "releve_bancaire", "formulaire"))
+                    base, entities = _document(source_rng, fake, template, source_id)
+            else:
+                template = "paysage" if source_no % 2 == 0 else source_rng.choice(("lettre", "menu", "notice", "article"))
+                base, template = _neutral(source_rng, None if template == "paysage" else template)
+                entities = []
             for variant in range(variants):
-                image = _augment(base, image_class, variant, rng)
+                variant_seed = int.from_bytes(hashlib.sha256(f"{source_seed}:{variant}".encode()).digest()[:8], "big")
+                image = _augment(base, image_class, variant, random.Random(variant_seed))
                 path = image_path(output_dir, split, image_class, f"{source_id}-v{variant:02d}.png")
                 path.parent.mkdir(parents=True, exist_ok=True)
                 image.save(path, format="PNG", optimize=True)
                 manifest.append({"path": str(path.relative_to(output_dir)), "class": image_class,
-                                 "source_id": source_id, "split": split})
-    (output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-                                                encoding="utf-8")
+                                 "source_id": source_id, "split": split, "template": template,
+                                 "entities": entities})
+    (output_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
-    generate_dataset(Path("data"))
+    parser = argparse.ArgumentParser(description="Generate the synthetic DLP image dataset.")
+    parser.add_argument("--output-dir", type=Path, default=Path("data"))
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--per-class", type=int, default=12)
+    args = parser.parse_args()
+    generate_dataset(args.output_dir, seed=args.seed, per_class=args.per_class)

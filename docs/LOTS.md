@@ -36,7 +36,7 @@ def append_event(event: dict[str, Any], path: Path = Path("logs/events.jsonl")) 
 
 ## 2. Data / ML
 
-**Fichiers:** `scripts/generate_dataset.py`, `src/ml/dataset.py`, `src/classifier/model.py`, `src/classifier/inference.py`, `src/ml/train.py`, `tests/ml/`, `models/` (artefact synthétique/documenté seulement).
+**Fichiers:** `scripts/generate_dataset.py`, `scripts/fonts/`, `src/ml/dataset.py`, `src/classifier/model.py`, `src/classifier/inference.py`, `src/ml/train.py`, `tests/ml/`, `docs/DATASET.md`, `models/` (artefact synthétique/documenté seulement).
 
 **Interfaces Python:**
 

@@ -12,7 +12,7 @@ SPLITS = ("train", "val", "test")
 
 def split_for_source(source_id: str, seed: int = 42) -> str:
     """Assign a source document to one stable split (all its views stay together)."""
-    digest = hashlib.sha256(f"{seed}:{source_id}".encode("utf-8")).digest()
+    digest = hashlib.sha256(f"{seed}:{source_id}".encode()).digest()
     bucket = int.from_bytes(digest[:8], "big") % 10
     return "train" if bucket < 7 else "val" if bucket < 8 else "test"
 
